@@ -18,18 +18,23 @@ interface State {
   scene: Scene
   selected: string | null
   mode: 'arrange' | 'shelves'
+  /** What is being marked in shelves mode, and which mark is selected. */
+  marking: 'shelves' | 'posts'
+  line: string | null
   canUndo: boolean
   canRedo: boolean
   toast: { text: string; undo?: boolean; key: number } | null
 }
 
-const empty: Scene = { photo: null, shelves: [], unitCm: null, items: [], library: [] }
+const empty: Scene = { photo: null, shelves: [], posts: [], items: [], library: [] }
 
 let state: State = {
   ready: false,
   scene: empty,
   selected: null,
   mode: 'arrange',
+  marking: 'shelves',
+  line: null,
   canUndo: false,
   canRedo: false,
   toast: null,
@@ -231,16 +236,23 @@ export async function setPhoto(file: Blob) {
       ...s,
       photo: { id, w, h },
       shelves: [],
+      posts: [],
       items: s.items.map((i) => ({ ...i, x: i.x * kx, y: i.y * ky, h: i.h * ky })),
     }
   })
-  set({ mode: 'shelves', selected: null })
+  set({ mode: 'shelves', marking: 'shelves', line: null, selected: null })
   navigator.storage?.persist?.().catch(() => {})
+}
+
+/** Scenes saved before shelves had their own widths kept one shared width, and no posts. */
+function upgrade(s: Scene & { unitCm?: number | null }): Scene {
+  const { unitCm = null, ...rest } = s
+  return { ...rest, posts: s.posts ?? [], shelves: s.shelves.map((x) => ({ ...x, cm: x.cm ?? unitCm })) }
 }
 
 export async function init() {
   try {
-    const scene = (await db.loadScene()) ?? empty
+    const scene = upgrade((await db.loadScene()) ?? empty)
     await db.prune(scene)
     if (scene.photo) {
       const blob = await db.photo(scene.photo.id)

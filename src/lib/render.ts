@@ -68,5 +68,22 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, k: number
     ctx.drawImage(adjusted(it, a.img), -w / 2, -h, w, h)
     ctx.restore()
   }
+  // Posts stand in front of the shelves, so the photo is drawn again over the objects there.
+  if (scene.posts.length && scene.items.length) {
+    ctx.beginPath()
+    for (const p of scene.posts) {
+      const len = Math.hypot(p.x2 - p.x1, p.y2 - p.y1) || 1
+      const nx = ((p.y1 - p.y2) / len) * (p.w / 2)
+      const ny = ((p.x2 - p.x1) / len) * (p.w / 2)
+      // All posts wind the same way, so overlapping ones do not cancel out.
+      ctx.moveTo(ox + (p.x1 + nx) * k, oy + (p.y1 + ny) * k)
+      ctx.lineTo(ox + (p.x2 + nx) * k, oy + (p.y2 + ny) * k)
+      ctx.lineTo(ox + (p.x2 - nx) * k, oy + (p.y2 - ny) * k)
+      ctx.lineTo(ox + (p.x1 - nx) * k, oy + (p.y1 - ny) * k)
+      ctx.closePath()
+    }
+    ctx.clip()
+    ctx.drawImage(photoImg, ox, oy, scene.photo.w * k, scene.photo.h * k)
+  }
   ctx.restore()
 }

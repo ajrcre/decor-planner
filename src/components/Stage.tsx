@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { fromItemSpace, nearestShelf, pxPerCm, shelfY, toItemSpace } from '../lib/geometry'
+import { distToLine, fromItemSpace, nearestShelf, pxPerCm, shelfY, toItemSpace } from '../lib/geometry'
 import { drawScene } from '../lib/render'
 import { aspectOf, assets, beginGesture, edit, endGesture, getState, patchItem, placeObject, set, useStore } from '../lib/store'
-import { clamp, uid, type Item, type Shelf } from '../lib/types'
+import { clamp, uid, type Item, type Line, type Scene } from '../lib/types'
 
 type Pt = { x: number; y: number }
 type Gesture =
@@ -12,13 +12,19 @@ type Gesture =
   | { kind: 'pinch-view'; dist: number; anchor: Pt; zoom: number }
   | { kind: 'pan'; start: Pt; px: number; py: number; moved: boolean }
   | { kind: 'draw'; start: Pt; id: string | null }
-  | { kind: 'shelf'; start: Pt; shelf: Shelf; part: 'a' | 'b' | 'all' }
+  | { kind: 'line'; start: Pt; line: Line; part: 'a' | 'b' | 'all' }
 
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y)
 const mid = (a: Pt, b: Pt) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
 
+/** Edits one marked line, whether it is a shelf or a post. */
+const editLines = (fn: <T extends Line>(lines: T[]) => T[]) =>
+  edit((s: Scene) => ({ ...s, shelves: fn(s.shelves), posts: fn(s.posts) }))
+const patchLine = (id: string, patch: Partial<Line>) => editLines((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch } : l)))
+const removeLine = (id: string) => editLines((ls) => ls.filter((l) => l.id !== id))
+
 export function Stage() {
-  const { scene, selected, mode } = useStore()
+  const { scene, selected, mode, marking, line: selectedLine } = useStore()
   const box = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
@@ -139,14 +145,17 @@ export function Stage() {
 
     if (mode === 'shelves') {
       const reach = touch ? 26 : 14
-      for (const shelf of scene.shelves) {
-        const a = toScreen({ x: shelf.x1, y: shelf.y1 })
-        const b = toScreen({ x: shelf.x2, y: shelf.y2 })
-        const part = dist(a, s) < reach ? 'a' : dist(b, s) < reach ? 'b' : null
-        const onLine = s.x > Math.min(a.x, b.x) && s.x < Math.max(a.x, b.x) && Math.abs(shelfY(shelf, p.x) - p.y) * k < reach * 0.7
-        if (part || onLine) {
+      const ends = (l: Line) => [toScreen({ x: l.x1, y: l.y1 }), toScreen({ x: l.x2, y: l.y2 })]
+      const near = [...scene[marking]]
+        .map((line) => ({ line, d: distToLine(line, p.x, p.y) * k - (line.id === selectedLine ? 6 : 0) }))
+        .sort((a, b) => a.d - b.d)[0]
+      if (near && near.d < reach) {
+        const [da, db] = ends(near.line).map((e) => dist(e, s))
+        const part = Math.min(da, db) > reach ? 'all' : da < db ? 'a' : 'b'
+        if (part !== 'all' || near.d < reach * 0.7) {
+          set({ line: near.line.id })
           beginGesture()
-          gesture.current = { kind: 'shelf', start: p, shelf, part: part ?? 'all' }
+          gesture.current = { kind: 'line', start: p, line: near.line, part }
           return
         }
       }
@@ -177,7 +186,7 @@ export function Stage() {
     const g = gesture.current
     const now = getState()
     // A second finger while drawing means the person wanted to zoom, not to draw a shelf.
-    if (g?.kind === 'draw' && g.id) edit((s) => ({ ...s, shelves: s.shelves.filter((x) => x.id !== g.id) }))
+    if (g?.kind === 'draw' && g.id) removeLine(g.id)
     const m = toPhoto(mid(a, b))
     const sel = mode === 'arrange' ? now.scene.items.find((i) => i.id === now.selected) : undefined
     if (sel && inBox(sel, m, 60 / k)) {
@@ -230,24 +239,27 @@ export function Stage() {
       case 'draw': {
         const end = { x2: clamp(p.x, 0, photo.w), y2: clamp(p.y, 0, photo.h) }
         if (g.id) {
-          edit((sc) => ({ ...sc, shelves: sc.shelves.map((x) => (x.id === g.id ? { ...x, ...end } : x)) }))
+          patchLine(g.id, end)
         } else if (dist(p, g.start) * k > 12) {
           g.id = uid()
           const line = { id: g.id, x1: clamp(g.start.x, 0, photo.w), y1: clamp(g.start.y, 0, photo.h), ...end }
-          edit((sc) => ({ ...sc, shelves: [...sc.shelves, line] }))
+          edit((sc) =>
+            marking === 'shelves'
+              ? { ...sc, shelves: [...sc.shelves, { ...line, cm: null }] }
+              : { ...sc, posts: [...sc.posts, { ...line, w: sc.posts.at(-1)?.w ?? photo.w * 0.007 }] },
+          )
+          set({ line: g.id })
         }
         return
       }
-      case 'shelf': {
+      case 'line': {
         const dx = p.x - g.start.x
         const dy = p.y - g.start.y
-        const o = g.shelf
-        const next = {
-          ...o,
+        const o = g.line
+        patchLine(o.id, {
           ...(g.part !== 'b' && { x1: clamp(o.x1 + dx, 0, photo.w), y1: clamp(o.y1 + dy, 0, photo.h) }),
           ...(g.part !== 'a' && { x2: clamp(o.x2 + dx, 0, photo.w), y2: clamp(o.y2 + dy, 0, photo.h) }),
-        }
-        edit((sc) => ({ ...sc, shelves: sc.shelves.map((x) => (x.id === o.id ? next : x)) }))
+        })
       }
     }
   }
@@ -257,7 +269,8 @@ export function Stage() {
     const g = gesture.current
     if (g?.kind === 'pan' && !g.moved) set({ selected: null })
     if (g?.kind === 'draw' && g.id) {
-      edit((s) => ({ ...s, shelves: s.shelves.filter((x) => x.id !== g.id || Math.abs(x.x2 - x.x1) * k > 40) }))
+      const drawn = [...getState().scene.shelves, ...getState().scene.posts].find((l) => l.id === g.id)
+      if (drawn && Math.hypot(drawn.x2 - drawn.x1, drawn.y2 - drawn.y1) * k < 40) removeLine(g.id)
     }
     gesture.current = null
     setSnapped(null)
@@ -291,9 +304,18 @@ export function Stage() {
       <canvas ref={canvas} role="img" aria-label="תמונת המדפים עם החפצים שהונחו עליהם" />
       <svg className="overlay" width={size.w} height={size.h} aria-hidden="true">
         {mode === 'shelves' &&
-          scene.shelves.map((s) => (
-            <ShelfLine key={s.id} a={toScreen({ x: s.x1, y: s.y1 })} b={toScreen({ x: s.x2, y: s.y2 })} cm={scene.unitCm} />
-          ))}
+          (['shelves', 'posts'] as const).flatMap((kind) =>
+            scene[kind].map((l) => (
+              <MarkedLine
+                key={l.id}
+                a={toScreen({ x: l.x1, y: l.y1 })}
+                b={toScreen({ x: l.x2, y: l.y2 })}
+                cm={'cm' in l ? l.cm : null}
+                band={'w' in l ? l.w * k : null}
+                state={kind !== marking ? 'idle' : l.id === selectedLine ? 'selected' : 'active'}
+              />
+            )),
+          )}
         {scene.shelves
           .filter((s) => s.id === snapped)
           .map((s) => {
@@ -304,16 +326,16 @@ export function Stage() {
         {sel && <Selection pts={corners(sel).map(toScreen)} cm={(pxPerCm(scene, sel.x, sel.y) && sel.h / pxPerCm(scene, sel.x, sel.y)!) || null} />}
       </svg>
       {mode === 'shelves' &&
-        scene.shelves.map((s) => {
+        scene[marking].filter((s) => s.id === selectedLine).map((s) => {
           const c = toScreen({ x: s.x1 + (s.x2 - s.x1) * 0.5, y: s.y1 + (s.y2 - s.y1) * 0.5 })
           return (
             <button
               key={s.id}
               className="shelf-remove"
               style={{ left: c.x, top: c.y }}
-              aria-label="מחיקת סימון המדף"
+              aria-label="מחיקת הקו"
               onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => edit((sc) => ({ ...sc, shelves: sc.shelves.filter((x) => x.id !== s.id) }))}
+              onClick={() => removeLine(s.id)}
             >
               ×
             </button>
@@ -328,7 +350,16 @@ export function Stage() {
   )
 }
 
-function ShelfLine({ a, b, cm }: { a: Pt; b: Pt; cm: number | null }) {
+interface MarkProps {
+  a: Pt
+  b: Pt
+  cm: number | null
+  /** A post's thickness on screen. */
+  band: number | null
+  state: 'idle' | 'active' | 'selected'
+}
+
+function MarkedLine({ a, b, cm, band, state }: MarkProps) {
   const len = dist(a, b) || 1
   const n = { x: -(b.y - a.y) / len, y: (b.x - a.x) / len }
   const ticks = []
@@ -342,12 +373,17 @@ function ShelfLine({ a, b, cm }: { a: Pt; b: Pt; cm: number | null }) {
   }
   const d = `M${a.x} ${a.y}L${b.x} ${b.y}${ticks.join('')}`
   return (
-    <g>
-      <path className="casing" d={d} />
-      <path className="tape" d={d} />
-      {[a, b].map((p, i) => (
-        <circle key={i} className="handle" cx={p.x} cy={p.y} r={7} />
-      ))}
+    <g className={`mark ${state}`}>
+      {band ? (
+        <line className="band" x1={a.x} y1={a.y} x2={b.x} y2={b.y} strokeWidth={band} />
+      ) : (
+        <>
+          <path className="casing" d={d} />
+          <path className="tape" d={d} />
+        </>
+      )}
+      {state !== 'idle' &&
+        [a, b].map((p, i) => <circle key={i} className="handle" cx={p.x} cy={p.y} r={state === 'selected' ? 8 : 5.5} />)}
     </g>
   )
 }

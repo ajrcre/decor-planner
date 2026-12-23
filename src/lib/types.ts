@@ -1,10 +1,20 @@
-/** A line drawn along a shelf's front edge, in photo pixels. Its length is the unit's real width. */
-export interface Shelf {
+/** A line marked on the photo, in photo pixels. */
+export interface Line {
   id: string
   x1: number
   y1: number
   x2: number
   y2: number
+}
+
+/** A line where objects stand on a shelf. `cm` is the real length it covers, when known. */
+export interface Shelf extends Line {
+  cm: number | null
+}
+
+/** A post in front of the shelves, `w` photo pixels thick. Objects pass behind it. */
+export interface Post extends Line {
+  w: number
 }
 
 /** An object placed in the photo. (x, y) is its bottom centre, in photo pixels. */
@@ -24,7 +34,7 @@ export interface Item {
 export interface Scene {
   photo: { id: string; w: number; h: number } | null
   shelves: Shelf[]
-  unitCm: number | null
+  posts: Post[]
   items: Item[]
   library: string[]
 }
