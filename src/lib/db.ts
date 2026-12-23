@@ -28,6 +28,8 @@ async function run<T>(store: StoreName, mode: IDBTransactionMode, fn: (s: IDBObj
 
 export const db = {
   loadScene: () => run<Scene | undefined>('kv', 'readonly', (s) => s.get('scene')),
+  kv: <T>(key: string) => run<T | undefined>('kv', 'readonly', (s) => s.get(key)),
+  setKv: (key: string, value: unknown) => run('kv', 'readwrite', (s) => s.put(value, key)),
   saveScene: (scene: Scene) => run('kv', 'readwrite', (s) => s.put(scene, 'scene')),
   photo: (id: string) => run<Blob | undefined>('photos', 'readonly', (s) => s.get(id)),
   savePhoto: (id: string, blob: Blob) => run('photos', 'readwrite', (s) => s.put(blob, id)),

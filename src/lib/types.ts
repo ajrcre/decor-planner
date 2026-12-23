@@ -44,6 +44,8 @@ export interface ObjectRecord {
   id: string
   name: string
   cm: number | null
+  /** Changes whenever the images do. */
+  v: string
   src: Blob
   mask: Blob
   cut: Blob

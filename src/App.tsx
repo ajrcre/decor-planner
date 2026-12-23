@@ -6,6 +6,7 @@ import { ItemTools } from './components/ItemTools'
 import { Library } from './components/Library'
 import { ShelfPanel } from './components/ShelfPanel'
 import { Stage } from './components/Stage'
+import { SyncButton, SyncChoice } from './components/Sync'
 import { Welcome } from './components/Welcome'
 import { autoMask, onModelProgress } from './lib/cutout'
 import { exportImage } from './lib/export'
@@ -50,7 +51,7 @@ async function store(id: string, src: HTMLCanvasElement, r: CutoutResult) {
   const cut = applyMask(src, r.mask)
   if (!cut) return false
   const [s, m, c] = await Promise.all([toBlob(src), toBlob(r.mask), toBlob(cut)])
-  await saveObject({ id, name: r.name, cm: r.cm, src: s, mask: m, cut: c })
+  await saveObject({ id, name: r.name, cm: r.cm, v: uid(), src: s, mask: m, cut: c })
   return true
 }
 
@@ -201,6 +202,7 @@ export function App() {
     <div className={`app ${scene.photo ? '' : 'is-empty'}`}>
       <header className="topbar">
         <strong className="brand">מדף</strong>
+        {!scene.photo && <span className="spacer" />}
         {scene.photo && (
           <>
             <button className="icon-btn" disabled={!canUndo} onClick={undo} aria-label="ביטול" title="ביטול">
@@ -210,17 +212,18 @@ export function App() {
               <Redo2 size={19} />
             </button>
             <span className="spacer" />
-            <FileButton className="btn quiet" onFiles={onPhoto}>
+            <FileButton className="btn quiet" onFiles={onPhoto} label="החלפת תמונה">
               <ImageUp size={18} /> <span className="wide">החלפת תמונה</span>
             </FileButton>
             <button className="btn quiet" aria-pressed={mode === 'shelves'} onClick={() => set({ mode: mode === 'shelves' ? 'arrange' : 'shelves', selected: null })}>
               <Rows3 size={18} /> <span>מדפים</span>
             </button>
-            <button className="btn quiet" onClick={() => exportImage().catch(() => toast('יצירת התמונה נכשלה. נסו שוב.'))}>
-              <Download size={18} /> <span>שמירה</span>
+            <button className="btn quiet" aria-label="שמירת תמונה" onClick={() => exportImage().catch(() => toast('יצירת התמונה נכשלה. נסו שוב.'))}>
+              <Download size={18} /> <span className="wide">שמירת תמונה</span>
             </button>
           </>
         )}
+        <SyncButton />
       </header>
       {scene.photo ? (
         <>
@@ -248,6 +251,7 @@ export function App() {
           onSave={onSave}
         />
       )}
+      <SyncChoice />
       {dropping && <div className="dropzone">{scene.photo ? 'שחררו כדי להוסיף חפצים' : 'שחררו את תמונת המדפים'}</div>}
       <div className="toasts" role="status">
         {note && (

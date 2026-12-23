@@ -13,6 +13,8 @@ export interface Asset {
   base: { offset: number; width: number }
 }
 
+export type SyncState = 'off' | 'busy' | 'ok' | 'offline' | 'denied'
+
 interface State {
   ready: boolean
   scene: Scene
@@ -23,6 +25,7 @@ interface State {
   line: string | null
   canUndo: boolean
   canRedo: boolean
+  sync: SyncState
   toast: { text: string; undo?: boolean; key: number } | null
 }
 
@@ -37,6 +40,7 @@ let state: State = {
   line: null,
   canUndo: false,
   canRedo: false,
+  sync: 'off',
   toast: null,
 }
 const listeners = new Set<() => void>()
@@ -49,6 +53,14 @@ export let photoImg: HTMLCanvasElement | null = null
 const photos = new Map<string, HTMLCanvasElement>()
 
 export const getState = () => state
+export const isGesturing = () => gestureStart !== null
+export const photoCanvas = (id: string) => photos.get(id)
+
+/** Called after every change that other devices should see. */
+let changed = () => {}
+export const onChange = (fn: () => void) => {
+  changed = fn
+}
 export function useStore() {
   return useSyncExternalStore(
     (fn) => {
@@ -88,6 +100,7 @@ function setScene(scene: Scene) {
   const selected = scene.items.some((i) => i.id === state.selected) ? state.selected : null
   set({ scene, selected })
   save()
+  changed()
 }
 
 /** Changes the scene as one undo step. Inside a gesture, the whole gesture is the step. */
@@ -215,6 +228,7 @@ export async function patchObject(id: string, patch: Partial<Pick<ObjectRecord, 
   if (!a) return
   a.rec = { ...a.rec, ...patch }
   set({})
+  changed()
   await db.saveObject(a.rec)
 }
 
@@ -244,6 +258,25 @@ export async function setPhoto(file: Blob) {
   navigator.storage?.persist?.().catch(() => {})
 }
 
+/** Stores an image that arrived from another device, without touching the scene. */
+export async function receiveObject(rec: ObjectRecord) {
+  await db.saveObject(rec)
+  const old = assets.get(rec.id)
+  assets.set(rec.id, await buildAsset(rec))
+  if (old) URL.revokeObjectURL(old.thumb)
+}
+export async function receivePhoto(id: string, blob: Blob) {
+  await db.savePhoto(id, blob)
+  photos.set(id, await toCanvas(blob))
+}
+
+/** Replaces the scene with a merged one. Undo restarts here: older steps would revert the other device's work. */
+export function receiveScene(scene: Scene) {
+  past.length = 0
+  future.length = 0
+  setScene(scene)
+}
+
 /** Scenes saved before shelves had their own widths kept one shared width, and no posts. */
 function upgrade(s: Scene & { unitCm?: number | null }): Scene {
   const { unitCm = null, ...rest } = s
@@ -259,7 +292,7 @@ export async function init() {
       if (blob) photos.set(scene.photo.id, await toCanvas(blob))
       else scene.photo = null
     }
-    for (const rec of await db.objects()) assets.set(rec.id, await buildAsset(rec))
+    for (const rec of await db.objects()) assets.set(rec.id, await buildAsset({ ...rec, v: rec.v ?? '0' }))
     scene.items = scene.items.filter((i) => assets.has(i.objId))
     scene.library = scene.library.filter((o) => assets.has(o))
     photoImg = (scene.photo && photos.get(scene.photo.id)) ?? null

@@ -1,7 +1,9 @@
 import { Camera, ImageUp } from 'lucide-react'
+import { useStore } from '../lib/store'
 import { FileButton } from './FileButton'
 
 export function Welcome({ onPhoto }: { onPhoto: (f: File[]) => void }) {
+  const { sync } = useStore()
   return (
     <main className="welcome">
       <div className="welcome-text">
@@ -18,7 +20,11 @@ export function Welcome({ onPhoto }: { onPhoto: (f: File[]) => void }) {
             <ImageUp size={18} /> בחירת תמונה
           </FileButton>
         </div>
-        <p className="fine">התמונות נשמרות רק במכשיר הזה ולא נשלחות לשום מקום.</p>
+        <p className="fine">
+          {sync === 'off' || sync === 'denied'
+            ? 'התמונות נשמרות רק במכשיר הזה ולא נשלחות לשום מקום.'
+            : 'התוכנית מסונכרנת. כל מי שהקישור הפרטי אצלו יכול לראות ולערוך אותה.'}
+        </p>
       </div>
       <svg className="welcome-art" viewBox="0 0 360 400" aria-hidden="true">
         <g className="art-unit">

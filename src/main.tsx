@@ -4,7 +4,8 @@ import '@fontsource/ibm-plex-sans-hebrew/600.css'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { init } from './lib/store'
+import { startSync } from './lib/sync'
 import './styles.css'
 
-init()
+init().then(startSync)
 createRoot(document.getElementById('root')!).render(<App />)

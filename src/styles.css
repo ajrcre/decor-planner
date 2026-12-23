@@ -228,3 +228,15 @@ input[type='range']::-moz-range-thumb { width: 18px; height: 18px; border: 0; bo
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
 }
+
+/* Sync */
+.sync { position: relative; margin-inline-start: 4px; }
+.sync .offline, .sync .denied { color: var(--danger); }
+.sync .busy { color: var(--muted); }
+.popover { position: absolute; z-index: 6; top: calc(100% + 8px); inset-inline-end: 0; width: 270px; display: grid; gap: 10px; padding: 16px; background: var(--panel); border: 1px solid var(--ink); border-radius: var(--radius); }
+.popover p { font-size: 14px; }
+.popover .fine { font-size: 13px; }
+.choice { width: min(440px, calc(100vw - 32px)); margin: auto; padding: 22px; border: 0; border-radius: 8px; color: inherit; background: var(--panel); }
+.choice::backdrop { background: rgb(22 25 26 / 0.6); }
+.choice p { margin: 8px 0 18px; }
+.choice .row { flex-wrap: wrap; }
